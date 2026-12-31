@@ -16,19 +16,60 @@ on:
         required: true
         default: "debug"
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
+
+      - name: Apply app metadata
+        run: |
+          python3 - << 'EOF'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          app_name = "${{ inputs.app_name }}"
+          package_id = "${{ inputs.package_id }}"
+
+          strings_path = Path("app/src/main/res/values/strings.xml")
+          if strings_path.exists():
+              tree = ET.parse(strings_path)
+              root = tree.getroot()
+              for elem in root.findall("string"):
+                  if elem.attrib.get("name") == "app_name":
+                      elem.text = app_name
+              tree.write(strings_path, encoding="utf-8", xml_declaration=True)
+
+          gradle_path = Path("app/build.gradle.kts")
+          if gradle_path.exists():
+              text = gradle_path.read_text(encoding="utf-8")
+              text = text.replace("com.maranatha.webdroid", package_id)
+              gradle_path.write_text(text, encoding="utf-8")
+          EOF
+
       - name: Assemble
         run: |
+          chmod +x gradlew
           if [ "${{ inputs.build_type }}" = "release" ]; then
-            ./gradlew bundleRelease assembleRelease
+            ./gradlew bundleRelease assembleRelease --no-daemon
           else
-            ./gradlew assembleDebug
+            ./gradlew assembleDebug --no-daemon
           fi
+
+      - name: Upload APK/AAB artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: webdroid-${{ inputs.build_type }}
+          path: |
+            app/build/outputs/apk/**/*.apk
+            app/build/outputs/bundle/**/*.aab
+          if-no-files-found: error
