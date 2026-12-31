@@ -56,14 +56,36 @@ jobs:
               gradle_path.write_text(text, encoding="utf-8")
           EOF
 
+      - name: Decode release keystore
+        if: ${{ inputs.build_type == 'release' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/signing"
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/signing/release.keystore"
+          test -s "$RUNNER_TEMP/signing/release.keystore"
+
       - name: Assemble
+        env:
+          WEBDROID_STORE_FILE: ${{ runner.temp }}/signing/release.keystore
+          WEBDROID_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          WEBDROID_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          WEBDROID_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           if [ "${{ inputs.build_type }}" = "release" ]; then
-            ./gradlew bundleRelease assembleRelease --no-daemon
+            ./gradlew bundleRelease assembleRelease --no-daemon \
+              -Pandroid.injected.signing.store.file="$WEBDROID_STORE_FILE" \
+              -Pandroid.injected.signing.store.password="$WEBDROID_STORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$WEBDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$WEBDROID_KEY_PASSWORD"
           else
             ./gradlew assembleDebug --no-daemon
           fi
+
+      - name: Clean up release keystore
+        if: ${{ always() && inputs.build_type == 'release' }}
+        run: rm -rf "$RUNNER_TEMP/signing"
 
       - name: Upload APK/AAB artifacts
         uses: actions/upload-artifact@v4

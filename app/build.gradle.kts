@@ -27,9 +27,33 @@ android {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
   }
+
   kotlin {
     compilerOptions {
       jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget("17"))
+    }
+  }
+
+  signingConfigs {
+    create("release") {
+      val storeFilePath = System.getenv("WEBDROID_STORE_FILE")
+      if (!storeFilePath.isNullOrBlank()) {
+        storeFile = file(storeFilePath)
+        storePassword = System.getenv("WEBDROID_STORE_PASSWORD")
+        keyAlias = System.getenv("WEBDROID_KEY_ALIAS")
+        keyPassword = System.getenv("WEBDROID_KEY_PASSWORD")
+      }
+    }
+  }
+
+  buildTypes {
+    release {
+      signingConfig = signingConfigs.getByName("release")
+      isMinifyEnabled = false
+      proguardFiles(
+        getDefaultProguardFile("proguard-android-optimize.txt"),
+        "proguard-rules.pro"
+      )
     }
   }
 }
