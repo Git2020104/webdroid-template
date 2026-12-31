@@ -22,7 +22,7 @@ on:
     types: [build-webdroid]
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -44,7 +44,7 @@ jobs:
         id: meta
         run: |
           python3 - << 'EOF' >> "$GITHUB_OUTPUT"
-          import json, os
+          import json
           from pathlib import Path
 
           cfg = {}
@@ -63,7 +63,6 @@ jobs:
               package_id = payload.get("package_id") or cfg.get("packageId", "com.example.webdroidapp")
               build_type = payload.get("build_type") or "debug"
           else:
-              # Tag push (v*)
               app_name = cfg.get("appName", "WebDroid App")
               package_id = cfg.get("packageId", "com.example.webdroidapp")
               build_type = "release"
@@ -85,7 +84,8 @@ jobs:
           strings_path = Path("app/src/main/res/values/strings.xml")
           if strings_path.exists():
               tree = ET.parse(strings_path)
-              for elem in tree.getroot().findall("string"):
+              root = tree.getroot()
+              for elem in root.findall("string"):
                   if elem.attrib.get("name") == "app_name":
                       elem.text = app_name
               tree.write(strings_path, encoding="utf-8", xml_declaration=True)
@@ -93,7 +93,10 @@ jobs:
           gradle_path = Path("app/build.gradle.kts")
           if gradle_path.exists():
               text = gradle_path.read_text(encoding="utf-8")
-              text = text.replace('applicationId = "com.maranatha.webdroid"', f'applicationId = "{package_id}"')
+              text = text.replace(
+                  'applicationId = "com.maranatha.webdroid"',
+                  f'applicationId = "{package_id}"',
+              )
               gradle_path.write_text(text, encoding="utf-8")
           EOF
 
@@ -124,7 +127,8 @@ jobs:
         if: ${{ always() && steps.meta.outputs.build_type == 'release' }}
         run: rm -rf "$RUNNER_TEMP/signing"
 
-      - name: Upload APK/AAB artifacts
+      - name: Upload APK/AAB artifacts (non-tag builds)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: actions/upload-artifact@v4
         with:
           name: webdroid-${{ steps.meta.outputs.build_type }}
@@ -132,3 +136,23 @@ jobs:
             app/build/outputs/apk/**/*.apk
             app/build/outputs/bundle/**/*.aab
           if-no-files-found: error
+
+      - name: Stage release assets
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          mkdir -p dist
+          APK_PATH="$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          AAB_PATH="$(find app/build/outputs/bundle/release -name '*.aab' | head -n 1)"
+          test -n "$APK_PATH"
+          cp "$APK_PATH" "dist/WebDroid-${{ github.ref_name }}.apk"
+          if [ -n "$AAB_PATH" ]; then
+            cp "$AAB_PATH" "dist/WebDroid-${{ github.ref_name }}.aab"
+          fi
+
+      - name: Publish GitHub Release
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.apk
+            dist/*.aab
