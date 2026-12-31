@@ -1,0 +1,6 @@
+.androidpe/
+local.properties
+*.keystore
+*.jks
+build/
+.gradle/
